@@ -1,0 +1,107 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model Vessel {
+  id         Int      @id @default(autoincrement())
+  name       String
+  identifier String   @unique
+  remoteUrl  String?  // ngrok URL or external IP for office access
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  users          User[]
+  dailyLogs      DailyLog[]
+  departmentInfo DepartmentInfo[]
+  trips          Trip[]
+
+  @@map("vessels")
+}
+
+model User {
+  id           Int    @id @default(autoincrement())
+  username     String
+  passwordHash String
+  department   String // technician, navigation, mechanical, administration, office
+  role         String // user, crew, chief, admin, office
+  vesselId     Int?   // null for office accounts (can access all vessels)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  vessel               Vessel?          @relation(fields: [vesselId], references: [id], onDelete: Cascade)
+  dailyLogs            DailyLog[]
+  updatedDepartmentInfo DepartmentInfo[]
+  createdTrips         Trip[]           // trips created by this user (chief/admin)
+
+  @@unique([username, vesselId])
+  @@index([vesselId])
+  @@map("users")
+}
+
+model DailyLog {
+  id            Int      @id @default(autoincrement())
+  date          DateTime
+  content       String   @db.Text
+  department    String
+  userId        Int
+  vesselId      Int
+  isOfficeEntry Boolean  @default(false) // true if created by office account
+  markedForHandover Boolean @default(false) // true if marked for handover document
+  tripId        Int?     // optional: link to specific trip
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  user   User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  vessel Vessel  @relation(fields: [vesselId], references: [id], onDelete: Cascade)
+  trip   Trip?   @relation(fields: [tripId], references: [id], onDelete: SetNull)
+
+  @@index([vesselId, date])
+  @@index([vesselId, markedForHandover])
+  @@index([content]) // Simple index for text search
+  @@map("daily_logs")
+}
+
+model DepartmentInfo {
+  id         Int      @id @default(autoincrement())
+  department String
+  content    Json     // Flexible JSON structure for equipment, crew, etc.
+  vesselId   Int
+  updatedBy  Int
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  vessel    Vessel @relation(fields: [vesselId], references: [id], onDelete: Cascade)
+  updatedByUser User   @relation(fields: [updatedBy], references: [id], onDelete: Cascade)
+
+  @@unique([vesselId, department])
+  @@map("department_info")
+}
+
+model Trip {
+  id          Int      @id @default(autoincrement())
+  name        String   // e.g. "Survey 2025-001" or "Transit to Port"
+  startDate   DateTime
+  endDate     DateTime?
+  description String?  @db.Text // Trip info/description
+  vesselId    Int
+  createdBy   Int
+  isActive    Boolean  @default(true) // Current active trip
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  vessel    Vessel     @relation(fields: [vesselId], references: [id], onDelete: Cascade)
+  creator   User       @relation(fields: [createdBy], references: [id], onDelete: Cascade)
+  dailyLogs DailyLog[] // logs associated with this trip
+
+  @@index([vesselId, isActive])
+  @@index([vesselId, startDate])
+  @@map("trips")
+}
